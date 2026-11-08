@@ -1,0 +1,14 @@
+# RDD2022 Road Damage Dataset Configuration for Ultralytics YOLO26
+# Path: configs/road_damage.yaml
+
+path: ../datasets/rdd2022  # dataset root dir
+train: images/train       # train images (relative to 'path')
+val: images/val           # val images (relative to 'path')
+test: images/test         # optional test images
+
+# Road Damage Classes (Crowdsensing Road Damage Detection Challenge)
+names:
+  0: D00  # Longitudinal Crack
+  1: D10  # Transverse Crack
+  2: D20  # Alligator Crack
+  3: D40  # Pothole

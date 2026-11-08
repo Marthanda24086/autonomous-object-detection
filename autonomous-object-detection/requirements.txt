@@ -1,0 +1,16 @@
+# Core Computer Vision, Deep Learning & Object Detection
+ultralytics>=8.4.0
+opencv-python>=4.8.0
+torch>=2.0.0
+torchvision>=0.15.0
+numpy>=1.24.0
+
+# Multi-Object Tracking
+lap>=0.5.12
+
+# Optional Data Analysis & Scientific Computing
+pandas>=2.0.0
+matplotlib>=3.7.0
+
+# Automated Testing
+pytest>=7.4.0

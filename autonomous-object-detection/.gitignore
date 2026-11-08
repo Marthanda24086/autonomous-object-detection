@@ -1,0 +1,32 @@
+# Python & Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Ultralytics & Model Checkpoints
+*.pt
+*.onnx
+*.engine
+runs/
+
+# Large Media Files in Data & Results
+data/videos/*.mp4
+data/videos/*.avi
+data/images/*.jpg
+data/images/*.png
+results/screenshots/*.png
+results/demo_output/*.mp4
+!data/images/.gitkeep
+!data/videos/.gitkeep
+!results/screenshots/.gitkeep
+!results/demo_output/.gitkeep
+
+# IDE & System Files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

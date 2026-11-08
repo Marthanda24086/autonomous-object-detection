@@ -1,0 +1,27 @@
+# Autonomous Road Perception and Hazard Detection System [YOLO26 Upgrade]
+# Configuration Settings
+
+# Model Settings
+model: "yolo26n.pt"         # Primary checkpoint: yolo26n.pt or yolo26s.pt
+device: ""                  # Device: 'cuda:0', 'cpu', or '' (auto-detect)
+conf_threshold: 0.35        # Detection confidence threshold
+iou_threshold: 0.45         # NMS IoU threshold
+imgsz: 640                  # YOLO inference image size
+
+# Feature Toggles
+tracking: true              # Multi-object tracking (ByteTrack)
+lanes: false                # Road lane detection curves
+road: true                  # Advanced road surface & boundary extraction
+dividers: true              # Road divider, central median, and guardrail detection
+intersections: true         # Side road, branching path, and intersection detection
+damage: true                # Pothole and road damage detection (RDD2022)
+segmentation: false         # Semantic road surface segmentation (yolo26n-sem.pt)
+depth: false                # Monocular depth estimation (yolo26n-depth.pt)
+traffic_elements: true      # Traffic light & stop sign recognition
+corridor: true              # Multi-source navigation corridor overlay
+hud: true                   # Telemetry HUD dashboard panel
+
+# Performance & Video Processing
+resize_to: null             # Target width for inference (e.g. 1280 for 4K downscaling, or null for native)
+skip_frames: 1              # Process every Nth frame (1 = every frame)
+headless: false             # Disable OpenCV GUI window (ideal for servers / automated tests)

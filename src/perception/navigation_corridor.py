@@ -117,8 +117,30 @@ class NavigationCorridor:
                     elif div["lateral_position"] == "RIGHT":
                         corr_x_max = min(corr_x_max, dx1 - 10)
 
+        # Compute adjacent lane corridors and shoulder regions
+        lane_w = max(100.0, float(corr_x_max - corr_x_min))
+        left_adj_poly = []
+        right_adj_poly = []
+        if left_bound and len(left_bound) >= 2:
+            left_adj_poly = [
+                [max(0, int(pt[0] - lane_w)), pt[1]] for pt in left_bound
+            ] + list(reversed(left_bound))
+        if right_bound and len(right_bound) >= 2:
+            right_adj_poly = right_bound + [
+                [min(frame_width - 1, int(pt[0] + lane_w)), pt[1]] for pt in reversed(right_bound)
+            ]
+
+        drivable_poly = road_info.get("drivable_polygon") if road_info else None
+        if hasattr(drivable_poly, "tolist"):
+            drivable_poly = drivable_poly.tolist()
+
         return {
             "polygon": polygon,
+            "corridor_polygon": polygon,
+            "ego_lane_polygon": polygon,
+            "drivable_polygon": drivable_poly or polygon,
+            "left_adjacent_polygon": left_adj_poly,
+            "right_adjacent_polygon": right_adj_poly,
             "source": source,
             "left_boundary": left_bound,
             "right_boundary": right_bound,

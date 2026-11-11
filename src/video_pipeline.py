@@ -14,6 +14,14 @@ import cv2
 import numpy as np
 
 
+# Try registering HEIF/HEIC support for modern smartphone camera photos
+try:
+    import pi_heif
+    pi_heif.register_heif_opener()
+except Exception:
+    pass
+
+
 class FrameTransformationMeta:
     """
     Stores scaling factor and padding offsets from letterbox transformation.
@@ -290,3 +298,58 @@ def create_robust_video_writer(
             continue
 
     return None, "FAILED"
+
+
+def read_image_robust(image_path: str) -> Optional[np.ndarray]:
+    """
+    Robust image loader that:
+    1. Supports arbitrary Unicode/non-ASCII file paths on Windows (using binary buffer decoding).
+    2. Automatically corrects EXIF orientation (e.g. mobile smartphone camera captures).
+    3. Handles RGBA/grayscale by normalizing to BGR 3-channel format.
+    4. Gracefully falls back to cv2.imdecode and cv2.imread.
+
+    Args:
+        image_path: File path to image.
+
+    Returns:
+        np.ndarray in BGR format (H, W, 3) or None if unreadable.
+    """
+    if not image_path:
+        return None
+
+    # Method 1: PIL with EXIF transposition (handles mobile orientation & Unicode paths)
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(image_path) as pil_img:
+            # Auto-orient based on EXIF tag 274
+            pil_img = ImageOps.exif_transpose(pil_img)
+            # Convert to RGB if palette, grayscale, or RGBA
+            if pil_img.mode != "RGB":
+                pil_img = pil_img.convert("RGB")
+            rgb_arr = np.array(pil_img)
+            bgr_arr = cv2.cvtColor(rgb_arr, cv2.COLOR_RGB2BGR)
+            return bgr_arr
+    except Exception:
+        pass
+
+    # Method 2: Binary buffer read with cv2.imdecode (bypasses Windows C++ ANSI fopen bug)
+    try:
+        from pathlib import Path
+        raw_bytes = Path(image_path).read_bytes()
+        arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if frame is not None and frame.size > 0:
+            return frame
+    except Exception:
+        pass
+
+    # Method 3: Standard cv2.imread fallback
+    try:
+        frame = cv2.imread(image_path, cv2.IMREAD_COLOR)
+        if frame is not None and frame.size > 0:
+            return frame
+    except Exception:
+        pass
+
+    return None
+

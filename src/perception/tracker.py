@@ -12,12 +12,13 @@ import src.config as config
 
 
 class TrackRecord:
-    """Stores historical states for an active track."""
-    def __init__(self, track_id: int, centroid: Tuple[float, float], area: float, frame_idx: int):
+    """Stores historical states, trajectory, and class evidence for an active track."""
+    def __init__(self, track_id: int, centroid: Tuple[float, float], area: float, frame_idx: int, initial_class: str = "car", confidence: float = 0.80):
         self.track_id = track_id
         self.centroids: List[Tuple[float, float]] = [centroid]
         self.areas: List[float] = [area]
         self.timestamps: List[int] = [frame_idx]
+        self.class_history: Dict[str, float] = {initial_class: confidence}
         self.first_frame: int = frame_idx
         self.last_frame: int = frame_idx
         self.age: int = 1
@@ -26,6 +27,20 @@ class TrackRecord:
         self.vx: float = 0.0
         self.vy: float = 0.0
         self.speed: float = 0.0
+
+    def add_class_observation(self, class_name: str, confidence: float):
+        """Accumulates confidence-weighted evidence for class stabilization."""
+        # Exponentially decay older evidence
+        for c in self.class_history:
+            self.class_history[c] *= 0.88
+        self.class_history[class_name] = self.class_history.get(class_name, 0.0) + confidence
+
+    @property
+    def dominant_class(self) -> str:
+        """Returns the statistically dominant class over recent history."""
+        if not self.class_history:
+            return "object"
+        return max(self.class_history.items(), key=lambda x: x[1])[0]
 
 
 class MultiObjectTracker:
@@ -71,11 +86,15 @@ class MultiObjectTracker:
 
             active_track_ids.add(track_id)
 
+            cname = det.get("class_name", "car")
+            conf = det.get("confidence", 0.80)
+
             if track_id not in self.tracks:
-                record = TrackRecord(track_id, (cx, cy), area, self.current_frame_idx)
+                record = TrackRecord(track_id, (cx, cy), area, self.current_frame_idx, initial_class=cname, confidence=conf)
                 self.tracks[track_id] = record
             else:
                 record = self.tracks[track_id]
+                record.add_class_observation(cname, conf)
                 record.centroids.append((cx, cy))
                 record.areas.append(area)
                 record.timestamps.append(self.current_frame_idx)
@@ -95,10 +114,22 @@ class MultiObjectTracker:
                 record.speed = speed
 
             rec = self.tracks[track_id]
+            # Use smoothed dominant class across observations to eliminate label flicker
+            det["class_name"] = rec.dominant_class
             det["motion"] = rec.motion
             det["track_age"] = rec.age
             det["velocity"] = (round(rec.vx, 1), round(rec.vy, 1))
+            det["is_confirmed_track"] = rec.age >= 2
             det["speed_px"] = round(rec.speed, 1)
+
+            # Kinematic future trajectory extrapolation (dt = 5, 10, 15 frames)
+            if rec.speed > 0.5:
+                det["predicted_trajectory"] = [
+                    (round(cx + rec.vx * dt, 1), round(cy + rec.vy * dt, 1))
+                    for dt in (5, 10, 15)
+                ]
+            else:
+                det["predicted_trajectory"] = [(round(cx, 1), round(cy, 1))]
 
         # Evict stale / expired tracks
         stale_ids = [tid for tid in self.tracks if tid not in active_track_ids]

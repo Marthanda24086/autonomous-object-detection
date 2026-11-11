@@ -1,0 +1,62 @@
+[
+  {
+    "filename": "curved_road.jpg",
+    "type": "IMAGE",
+    "width": 1280,
+    "height": 720,
+    "status": "CAUTION",
+    "rationale": "Lane departure warning: Vehicle drifting toward LEFT lane boundary",
+    "latency_ms": 6145.753000018885,
+    "annotated_path": "D:\\ML_CBP\\results\\batch_output\\annotated_curved_road.jpg",
+    "annotated_rel": "annotated_curved_road.jpg",
+    "detections_count": 0
+  },
+  {
+    "filename": "intersection.jpg",
+    "type": "IMAGE",
+    "width": 1280,
+    "height": 720,
+    "status": "STOP",
+    "rationale": "Ego lane PARTIALLY OBSTRUCTED by POTHOLE (344px lateral clearance remaining)",
+    "latency_ms": 5700.174800003879,
+    "annotated_path": "D:\\ML_CBP\\results\\batch_output\\annotated_intersection.jpg",
+    "annotated_rel": "annotated_intersection.jpg",
+    "detections_count": 0
+  },
+  {
+    "filename": "night_scene.jpg",
+    "type": "IMAGE",
+    "width": 1280,
+    "height": 720,
+    "status": "SAFE",
+    "rationale": "Driving corridor and road surface clear. Nominal cruising status.",
+    "latency_ms": 5906.227800005581,
+    "annotated_path": "D:\\ML_CBP\\results\\batch_output\\annotated_night_scene.jpg",
+    "annotated_rel": "annotated_night_scene.jpg",
+    "detections_count": 0
+  },
+  {
+    "filename": "pothole_hazard.jpg",
+    "type": "IMAGE",
+    "width": 1280,
+    "height": 720,
+    "status": "STOP",
+    "rationale": "Ego lane PARTIALLY OBSTRUCTED by POTHOLE (346px lateral clearance remaining)",
+    "latency_ms": 6551.8439000006765,
+    "annotated_path": "D:\\ML_CBP\\results\\batch_output\\annotated_pothole_hazard.jpg",
+    "annotated_rel": "annotated_pothole_hazard.jpg",
+    "detections_count": 0
+  },
+  {
+    "filename": "test.jpg",
+    "type": "IMAGE",
+    "width": 1280,
+    "height": 720,
+    "status": "STOP",
+    "rationale": "Ego lane PARTIALLY OBSTRUCTED by POTHOLE (346px lateral clearance remaining)",
+    "latency_ms": 5541.116900014458,
+    "annotated_path": "D:\\ML_CBP\\results\\batch_output\\annotated_test.jpg",
+    "annotated_rel": "annotated_test.jpg",
+    "detections_count": 0
+  }
+]

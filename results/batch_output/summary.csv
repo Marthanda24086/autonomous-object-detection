@@ -1,0 +1,6 @@
+Filename,Type,Resolution,Status,Latency_MS,Safety_Rationale,Detections_Count
+curved_road.jpg,IMAGE,1280x720,CAUTION,6145.75,Lane departure warning: Vehicle drifting toward LEFT lane boundary,0
+intersection.jpg,IMAGE,1280x720,STOP,5700.17,Ego lane PARTIALLY OBSTRUCTED by POTHOLE (344px lateral clearance remaining),0
+night_scene.jpg,IMAGE,1280x720,SAFE,5906.23,Driving corridor and road surface clear. Nominal cruising status.,0
+pothole_hazard.jpg,IMAGE,1280x720,STOP,6551.84,Ego lane PARTIALLY OBSTRUCTED by POTHOLE (346px lateral clearance remaining),0
+test.jpg,IMAGE,1280x720,STOP,5541.12,Ego lane PARTIALLY OBSTRUCTED by POTHOLE (346px lateral clearance remaining),0

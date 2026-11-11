@@ -68,11 +68,13 @@ def train_road_damage(
         )
 
         logger.info("\nTraining completed successfully.")
-        best_pt = os.path.join(output_dir, "yolo26_rdd", "weights", "best.pt")
+        save_dir = str(results.save_dir) if hasattr(results, "save_dir") else os.path.join(output_dir, "yolo26_rdd")
+        best_pt = os.path.join(save_dir, "weights", "best.pt")
         target_model = os.path.join("models", "road_damage_yolo26n.pt")
 
         if os.path.exists(best_pt):
             import shutil
+            os.makedirs(os.path.dirname(target_model), exist_ok=True)
             shutil.copy(best_pt, target_model)
             logger.info(f"Saved optimized checkpoint to: '{target_model}'")
 

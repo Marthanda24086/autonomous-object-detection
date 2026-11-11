@@ -34,6 +34,11 @@ class TestTrackingAndMotion(unittest.TestCase):
 
         self.assertEqual(updated2[0]["track_age"], 2)
         self.assertEqual(updated2[0]["motion"], "moving right")
+        self.assertIn("predicted_trajectory", updated2[0])
+        self.assertEqual(len(updated2[0]["predicted_trajectory"]), 3)
+        # Predicted x coordinates should advance to the right (vx > 0)
+        p1, p2, p3 = updated2[0]["predicted_trajectory"]
+        self.assertGreater(p2[0], p1[0])
 
     def test_approaching_scale_growth(self):
         """Verify rapid bbox size growth triggers approaching status."""

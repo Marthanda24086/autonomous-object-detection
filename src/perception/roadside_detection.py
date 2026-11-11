@@ -59,7 +59,7 @@ class RoadsideDetector:
             # Check if object center is inside the active corridor
             in_corr = det.get("in_corridor", False)
             if not in_corr:
-                in_corr = not (x2 < corr_x_min or x1 > corr_x_max)
+                in_corr = (corr_x_min <= cx <= corr_x_max)
 
             # Check if object base is on the drivable road surface
             base_y = min(frame_height - 1, max(0, int(y2)))
@@ -68,21 +68,40 @@ class RoadsideDetector:
             if drivable_mask is not None:
                 on_drivable_road = bool(drivable_mask[base_y, base_x] > 0)
 
-            # Lateral position
+            # Lateral clearance computation (pixels to ego corridor boundary)
             if cx < corr_x_min:
                 lat_side = "LEFT_ROADSIDE"
+                clearance_px = max(0.0, float(corr_x_min - x2))
+                is_intruding = (x2 > corr_x_min)
             elif cx > corr_x_max:
                 lat_side = "RIGHT_ROADSIDE"
+                clearance_px = max(0.0, float(x1 - corr_x_max))
+                is_intruding = (x1 < corr_x_max)
             else:
                 lat_side = "IN_CORRIDOR"
+                clearance_px = 0.0
+                is_intruding = False
+
+            # Inferred 6-tier location categorization
+            if in_corr:
+                location_category = "INSIDE_EGO_LANE"
+            elif is_intruding:
+                location_category = "INTRUDING_ACTIVE_LANE"
+            elif on_drivable_road:
+                location_category = "INSIDE_ADJACENT_LANE" if (abs(cx - frame_width * 0.50) < frame_width * 0.38) else "ON_ROAD_SHOULDER"
+            else:
+                location_category = "ROADSIDE" if cy > frame_height * 0.40 else "OUTSIDE_DRIVABLE_REGION"
 
             # Annotate detection record
             det["lateral_side"] = lat_side
             det["on_drivable_road"] = on_drivable_road
+            det["lateral_clearance_px"] = round(clearance_px, 1)
+            det["is_intruding"] = is_intruding
+            det["location_category"] = location_category
 
             # Infrastructure and stationary objects outside corridor are roadside
             is_infrastructure = cname in ["traffic light", "stop sign", "fire hydrant", "pole"]
-            is_outside = not in_corr or not on_drivable_road
+            is_outside = (not in_corr and not is_intruding) or not on_drivable_road
 
             if is_outside or is_infrastructure:
                 det["is_roadside"] = True

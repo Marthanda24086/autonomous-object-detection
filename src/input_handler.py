@@ -18,9 +18,10 @@ logger = logging.getLogger(__name__)
 # Supported Extension Tables
 # ---------------------------------------------------------------------------
 
-# Static image formats supported by OpenCV 5.x
+# Static image formats supported by OpenCV 5.x and PIL/pi_heif
 IMAGE_EXTENSIONS = {
-    ".jpg", ".jpeg", ".png", ".bmp", ".webp",
+    ".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif",
+    ".heic", ".heif",   # Modern iOS and smartphone images
     ".tiff", ".tif",    # TIFF (scientific cameras, GIS imagery)
     ".ppm", ".pgm", ".pbm",  # Netpbm
     ".jp2",             # JPEG 2000
@@ -233,12 +234,12 @@ class InputHandler:
     @staticmethod
     def _probe_file_type(path: str) -> str:
         """
-        Attempt to auto-detect file type using OpenCV.
+        Attempt to auto-detect file type using robust image reading and OpenCV.
         Returns SourceKind.IMAGE, SourceKind.VIDEO, or SourceKind.UNKNOWN.
         """
         try:
-            import cv2
-            img = cv2.imread(path)
+            from src.video_pipeline import read_image_robust
+            img = read_image_robust(path)
             if img is not None and img.size > 0:
                 return SourceKind.IMAGE
             cap = cv2.VideoCapture(path)

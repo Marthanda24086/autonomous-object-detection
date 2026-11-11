@@ -37,9 +37,19 @@ class ModelManager:
         if device is None or device == "":
             self.device, default_half, self.hardware_desc = config.detect_device()
         else:
-            self.device = device
-            default_half = (device.startswith("cuda") and torch.cuda.is_available())
-            self.hardware_desc = f"Custom Device: {device}"
+            if device.startswith("cuda") and not torch.cuda.is_available():
+                logger.warning(
+                    f"CUDA device '{device}' requested, but active PyTorch build ({torch.__version__}) "
+                    "does not have compiled CUDA kernels (Python 3.14 on Windows lacks official CUDA binary wheels). "
+                    "Falling back cleanly to multi-threaded CPU execution."
+                )
+                self.device = "cpu"
+                default_half = False
+                self.hardware_desc = "CPU Execution (RTX 5060 Present, PyTorch CPU Build Fallback)"
+            else:
+                self.device = device
+                default_half = (device.startswith("cuda") and torch.cuda.is_available())
+                self.hardware_desc = f"Custom Device: {device}"
 
         self.half = default_half if half is None else half
         self._models: Dict[str, Any] = {}

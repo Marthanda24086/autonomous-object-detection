@@ -52,9 +52,29 @@ DEPTH_MODEL_NAME = "yolo26n-depth.pt"        # Monocular depth estimation model
 
 # Inference Configuration
 DEFAULT_IMGSZ = 640                          # Standard input resolution
-CONF_THRESHOLD = 0.35                        # Balanced confidence threshold
+HIGH_RES_IMGSZ = 896                         # High-resolution mode for small distant obstacle discovery
+CONF_THRESHOLD = 0.35                        # Balanced default confidence threshold
 IOU_THRESHOLD = 0.45                         # NMS IoU threshold
 MAX_DETECTIONS = 100                         # Maximum detections per frame
+
+# Calibrated Class-Specific Confidence Thresholds (Optimizes Small-Object Recall vs False Positives)
+CLASS_CONF_THRESHOLDS: Dict[str, float] = {
+    "person": 0.25,        # High safety priority: detect distant/obscured pedestrians early
+    "bicycle": 0.25,       # Vulnerable road user
+    "motorcycle": 0.28,    # Fast-moving two-wheelers
+    "car": 0.35,           # High-precision automotive threshold
+    "truck": 0.32,         # Large commercial vehicle
+    "bus": 0.32,           # Transit vehicle
+    "traffic light": 0.28, # Distant signal heads
+    "stop sign": 0.28,     # Critical regulatory signage
+    "dog": 0.25,           # Road-crossing animals
+    "cat": 0.25,
+    "horse": 0.25,
+    "D40": 0.25,           # Pothole cavities (safety critical)
+    "D00": 0.30,           # Longitudinal crack
+    "D10": 0.30,           # Transverse crack
+    "D20": 0.30,           # Alligator crack
+}
 
 # Model Scheduling Frequencies (Frames) - Optimizes latency on laptop hardware
 # Model Scheduling Frequencies (Frames) - Optimizes latency on laptop hardware
@@ -140,10 +160,15 @@ TL_COLOR_GREEN = "GREEN"
 STATUS_SAFE = "SAFE"
 STATUS_CAUTION = "CAUTION"
 STATUS_STOP = "STOP"
+STATUS_UNKNOWN = "UNKNOWN"
+STATUS_LOW_VISIBILITY = "LOW_VISIBILITY"
+STATUS_PERCEPTION_DEGRADED = "PERCEPTION_DEGRADED"
 
 COLOR_SAFE: Tuple[int, int, int] = (0, 220, 0)          # Green
 COLOR_CAUTION: Tuple[int, int, int] = (0, 215, 255)     # Yellow / Amber
 COLOR_STOP: Tuple[int, int, int] = (0, 0, 255)          # Red
+COLOR_DEGRADED: Tuple[int, int, int] = (0, 140, 255)    # Orange / Degraded
+COLOR_UNKNOWN: Tuple[int, int, int] = (128, 128, 128)   # Gray
 COLOR_CORRIDOR: Tuple[int, int, int] = (255, 191, 0)    # Cyan / Sky Blue
 COLOR_LANE_LEFT: Tuple[int, int, int] = (255, 0, 128)   # Magenta
 COLOR_LANE_RIGHT: Tuple[int, int, int] = (0, 255, 255)  # Bright Yellow

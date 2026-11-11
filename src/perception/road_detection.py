@@ -115,9 +115,9 @@ class RoadDetector:
         # 2. Extract Road Boundaries (Left & Right contours)
         left_pts, right_pts = self._extract_road_boundaries(drivable_mask, w, h)
 
-        # Temporal smoothing
-        left_pts = self._smooth_boundary(left_pts, self.history_left_boundary)
-        right_pts = self._smooth_boundary(right_pts, self.history_right_boundary)
+        # Temporal smoothing with strict frame bounds clipping
+        left_pts = self._smooth_boundary(left_pts, self.history_left_boundary, max_x=w - 1)
+        right_pts = self._smooth_boundary(right_pts, self.history_right_boundary, max_x=w - 1)
 
         # 3. Calculate Road Center Trajectory
         road_center = []
@@ -260,9 +260,10 @@ class RoadDetector:
     def _smooth_boundary(
         self,
         pts: List[Tuple[int, int]],
-        history: List[np.ndarray]
+        history: List[np.ndarray],
+        max_x: int = 1920
     ) -> List[Tuple[int, int]]:
-        """Applies polynomial fit and temporal exponential smoothing to boundary points."""
+        """Applies polynomial fit and temporal exponential smoothing to boundary points with frame bounds clipping."""
         if len(pts) < 3:
             return pts
 
@@ -273,7 +274,7 @@ class RoadDetector:
         try:
             poly_coeffs = np.polyfit(y_vals, x_vals, 2)
             smoothed_x = np.polyval(poly_coeffs, y_vals)
-            smoothed_pts = [(int(np.clip(sx, 0, 10000)), int(y)) for sx, y in zip(smoothed_x, y_vals)]
+            smoothed_pts = [(int(np.clip(sx, 0, max_x)), int(y)) for sx, y in zip(smoothed_x, y_vals)]
             return smoothed_pts
         except Exception:
             return pts

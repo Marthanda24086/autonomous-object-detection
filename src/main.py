@@ -39,11 +39,16 @@ from src.perception.tracker import MultiObjectTracker
 from src.perception.proximity_estimation import ProximityEstimator
 from src.perception.navigation_corridor import NavigationCorridor
 from src.perception.risk_assessment import RiskAssessor
+from src.perception.blocked_lane_intelligence import BlockedLaneIntelligence
+from src.perception.sliced_inference import run_sliced_inference
+from src.perception.weather_robustness import adaptive_adverse_weather_enhancement
+from src.perception.detection_fusion import UnifiedPerceptionFusionEngine
 from src.visualization import DashboardVisualizer
 from src.video_pipeline import (
     fit_frame_to_display,
     create_robust_video_writer,
     get_video_properties,
+    read_image_robust,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -156,6 +161,21 @@ def parse_arguments() -> argparse.Namespace:
         help="Enable pothole and road damage detection (RDD2022 standards: D40, D00, D10, D20)."
     )
     parser.add_argument(
+        "--enable-sahi",
+        action="store_true",
+        help="Enable Sliced Aided Hyper Inference (SAHI) for detecting small distant road obstacles along the horizon."
+    )
+    parser.add_argument(
+        "--enable-weather-adapt",
+        action="store_true",
+        help="Enable adaptive adverse weather & low-light illumination enhancement (CLAHE + anti-glare filtering)."
+    )
+    parser.add_argument(
+        "--enable-fusion",
+        action="store_true",
+        help="Enable unified multi-detector and canonical ontology perception fusion."
+    )
+    parser.add_argument(
         "--enable-seg",
         action="store_true",
         help="Enable semantic road & drivable area segmentation (yolo26n-sem.pt)."
@@ -181,6 +201,11 @@ def parse_arguments() -> argparse.Namespace:
         help="Hide HUD telemetry dashboard panel."
     )
     parser.add_argument(
+        "--no-bev",
+        action="store_true",
+        help="Hide Bird's-Eye-View (BEV) radar top-down display inset."
+    )
+    parser.add_argument(
         "--fit-window",
         action="store_true",
         help="Downscale display window to fit small screens (default is False: true to native size)."
@@ -200,6 +225,12 @@ def parse_arguments() -> argparse.Namespace:
         "--headless",
         action="store_true",
         help="Run without displaying GUI windows (ideal for automated benchmarking and headless testing)."
+    )
+    parser.add_argument(
+        "--max-frames",
+        type=int,
+        default=None,
+        help="Optional maximum number of frames to process before terminating (useful for quick benchmarks and tests)."
     )
 
     args = parser.parse_args()
@@ -245,6 +276,12 @@ def parse_arguments() -> argparse.Namespace:
             args.no_corridor = True
         if cfg.get("hud") is False:
             args.no_hud = True
+        if cfg.get("sahi") is True:
+            args.enable_sahi = True
+        if cfg.get("weather_adapt") is True:
+            args.enable_weather_adapt = True
+        if cfg.get("fusion") is True:
+            args.enable_fusion = True
 
     return args
 
@@ -270,7 +307,7 @@ def process_image(
 ) -> Optional[Dict[str, Any]]:
     """Processes a static image input."""
     logger.info(f"Loading image from: '{image_path}'")
-    frame = cv2.imread(image_path)
+    frame = read_image_robust(image_path)
     if frame is None or frame.size == 0:
         logger.error(f"Failed to read image at '{image_path}'. Ensure the file exists and is supported.")
         return None
@@ -285,11 +322,28 @@ def process_image(
         frame = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_AREA)
         h, w = frame.shape[:2]
 
+    # Optional Adverse Weather & Illumination Enhancement
+    weather_info = None
+    if getattr(args, "enable_weather_adapt", False):
+        frame, weather_info = adaptive_adverse_weather_enhancement(frame)
+        if weather_info.get("enhanced"):
+            logger.info(f"[WEATHER] Applied adaptive enhancement for condition: {weather_info.get('condition_tag')}")
+
     t0 = time.perf_counter()
 
-    # 1. Object Detection
+    # 1. Object Detection (Standard or Sliced Aided Hyper Inference)
     t_det_start = time.perf_counter()
-    detections = detector.detect(frame)
+    if getattr(args, "enable_sahi", False):
+        detections = run_sliced_inference(
+            detector=detector,
+            frame=frame,
+            slice_height=512,
+            slice_width=512,
+            overlap_ratio=0.20,
+            iou_threshold=args.iou
+        )
+    else:
+        detections = detector.detect(frame)
     det_ms = (time.perf_counter() - t_det_start) * 1000.0
 
     # 2. Road Surface & Boundary Detection
@@ -300,7 +354,8 @@ def process_image(
     # 3. Lane Detection
     lane_info = None
     if args.enable_lanes:
-        lane_info = lane_detector.detect_lanes(frame)
+        veh_boxes = [d["bbox"] for d in detections if d.get("class_name") in ["car", "truck", "bus"]]
+        lane_info = lane_detector.detect_lanes(frame, obstacle_boxes=veh_boxes)
 
     # 4. Monocular Depth Estimation
     depth_map = None
@@ -334,6 +389,15 @@ def process_image(
         drivable_m = road_info.get("drivable_mask") if road_info else None
         road_damages = damage_detector.detect_damage(frame, drivable_mask=drivable_m, corridor_info=corridor_info)
 
+    # Multi-head Perception Fusion & Canonical Ontology Normalization
+    if getattr(args, "enable_fusion", False) or getattr(args, "enable_damage", False):
+        fusion_engine = UnifiedPerceptionFusionEngine()
+        detections = fusion_engine.fuse_frame_detections(
+            general_detections=detections,
+            road_damages=road_damages,
+            source_tag=args.model
+        )
+
     # 9. Roadside Object Classification
     drivable_m = road_info.get("drivable_mask") if road_info else None
     roadside_detector.classify_roadside_objects(detections, drivable_m, corridor_info, w, h)
@@ -356,6 +420,17 @@ def process_image(
         det["proximity"] = prox
         det["area_ratio"] = area_ratio
 
+    # 11.5 Blocked Lane Intelligence Evaluation
+    blocked_lane_intel = BlockedLaneIntelligence()
+    ego_poly = (corridor_info.get("corridor_polygon") or corridor_info.get("polygon")) if corridor_info else None
+    blocked_ev = blocked_lane_intel.evaluate_lane_blockage(
+        detections=detections,
+        ego_corridor_polygon=ego_poly,
+        frame_width=w,
+        frame_height=h,
+        road_damages=road_damages
+    )
+
     # 12. Multi-Hazard Collision & Safety Risk Assessment
     tl_state = next((d.get("traffic_light_state") for d in detections if d.get("traffic_light_state")), None)
     dep_stat = lane_info.get("departure_status") if lane_info else None
@@ -365,14 +440,21 @@ def process_image(
         road_damages=road_damages,
         dividers=dividers,
         intersection_info=intersection_info,
-        lane_departure_status=dep_stat
+        lane_departure_status=dep_stat,
+        blocked_lane_event=blocked_ev,
+        weather_condition=weather_info.get("condition_tag") if weather_info else None
     )
 
     total_ms = (time.perf_counter() - t0) * 1000.0
     perf = {
         "fps": 1000.0 / max(1.0, total_ms),
         "total_ms": total_ms,
-        "det_ms": det_ms
+        "det_ms": det_ms,
+        "frame_id": 1,
+        "source_timestamp_ms": 0.0,
+        "completion_timestamp": time.time(),
+        "result_age_ms": total_ms,
+        "weather": weather_info.get("condition_tag", "CLEAR_DAY") if weather_info else None
     }
 
     # 13. Render Multi-Layer Perception HUD
@@ -402,12 +484,13 @@ def process_image(
         logger.info(f"Saved annotated image to: '{save_path}'")
 
     if not args.headless:
-        display_frame, _ = fit_frame_to_display(
-            annotated,
-            max_display_w=1280 if getattr(args, "fit_window", False) else 1600,
-            max_display_h=720 if getattr(args, "fit_window", False) else 900
-        )
+        if getattr(args, "fit_window", False):
+            display_frame, _ = fit_frame_to_display(annotated, max_display_w=1280, max_display_h=720)
+        else:
+            display_frame = annotated  # True to native image size
         cv2.namedWindow(config.WINDOW_NAME, cv2.WINDOW_NORMAL)
+        if not getattr(args, "fit_window", False):
+            cv2.resizeWindow(config.WINDOW_NAME, display_frame.shape[1], display_frame.shape[0])
         cv2.imshow(config.WINDOW_NAME, display_frame)
         logger.info("Image displayed. Press 'q'/ESC to close, 's' to save screenshot.")
         while True:
@@ -507,6 +590,8 @@ def process_video(
             disp_w = min(1280, w)
             disp_h = int(disp_w * (float(h) / float(w)))
             cv2.resizeWindow(config.WINDOW_NAME, disp_w, disp_h)
+        else:
+            cv2.resizeWindow(config.WINDOW_NAME, w, h)
 
     frame_idx = 0
     total_start_time = time.perf_counter()
@@ -569,17 +654,35 @@ def process_video(
                 break
 
             frame_idx += 1
+            if args.max_frames and frame_idx > args.max_frames:
+                logger.info(f"Reached specified limit of {args.max_frames} frames. Terminating.")
+                break
             if args.skip_frames > 1 and (frame_idx % args.skip_frames != 0):
                 continue
 
             if do_resize:
                 frame = cv2.resize(frame, (w, h), interpolation=cv2.INTER_AREA)
 
+            # Optional Adverse Weather & Illumination Enhancement
+            weather_info = None
+            if getattr(args, "enable_weather_adapt", False):
+                frame, weather_info = adaptive_adverse_weather_enhancement(frame)
+
             t_frame_start = time.perf_counter()
 
-            # 1. Detection & Tracking
+            # 1. Detection & Tracking (Standard, Sliced, or Multi-Object Tracking)
             t_det_start = time.perf_counter()
-            if args.no_track:
+            if getattr(args, "enable_sahi", False):
+                detections = run_sliced_inference(
+                    detector=detector,
+                    frame=frame,
+                    slice_height=512,
+                    slice_width=512,
+                    overlap_ratio=0.20,
+                    iou_threshold=args.iou,
+                    use_tracking=not args.no_track
+                )
+            elif args.no_track:
                 detections = detector.detect(frame)
             else:
                 detections = detector.detect_and_track(frame)
@@ -602,7 +705,8 @@ def process_video(
             # 3. Lane Detection
             lane_info = None
             if args.enable_lanes:
-                lane_info = lane_detector.detect_lanes(frame)
+                veh_boxes = [d["bbox"] for d in detections if d.get("class_name") in ["car", "truck", "bus"]]
+                lane_info = lane_detector.detect_lanes(frame, obstacle_boxes=veh_boxes)
 
             # 4. Monocular Depth Estimation (Scheduled)
             if depth_estimator and args.enable_depth:
@@ -638,6 +742,15 @@ def process_video(
                         frame, drivable_mask=drivable_m, corridor_info=corridor_info, frame_idx=frame_idx
                     )
 
+            # Multi-head Perception Fusion & Canonical Ontology Normalization
+            if getattr(args, "enable_fusion", False) or getattr(args, "enable_damage", False):
+                fusion_engine = UnifiedPerceptionFusionEngine()
+                detections = fusion_engine.fuse_frame_detections(
+                    general_detections=detections,
+                    road_damages=last_damages,
+                    source_tag=args.model
+                )
+
             # 9. Roadside Object Classification
             drivable_m = last_road_info.get("drivable_mask") if last_road_info else None
             roadside_detector.classify_roadside_objects(detections, drivable_m, corridor_info, w, h)
@@ -664,6 +777,17 @@ def process_video(
                 det["proximity"] = prox
                 det["area_ratio"] = area_ratio
 
+            # 11.5 Blocked Lane Intelligence Evaluation
+            blocked_lane_intel = BlockedLaneIntelligence()
+            ego_poly = (corridor_info.get("corridor_polygon") or corridor_info.get("polygon")) if corridor_info else None
+            blocked_ev = blocked_lane_intel.evaluate_lane_blockage(
+                detections=detections,
+                ego_corridor_polygon=ego_poly,
+                frame_width=w,
+                frame_height=h,
+                road_damages=last_damages
+            )
+
             # 12. Multi-Hazard Safety Risk Assessment
             tl_state = next((d.get("traffic_light_state") for d in detections if d.get("traffic_light_state")), None)
             dep_stat = lane_info.get("departure_status") if lane_info else None
@@ -673,7 +797,9 @@ def process_video(
                 road_damages=last_damages,
                 dividers=last_dividers,
                 intersection_info=last_intersections,
-                lane_departure_status=dep_stat
+                lane_departure_status=dep_stat,
+                blocked_lane_event=blocked_ev,
+                weather_condition=weather_info.get("condition_tag") if weather_info else None
             )
 
             # Timing & FPS
@@ -688,10 +814,19 @@ def process_video(
             latencies_total.append(total_ms)
             latencies_det.append(det_ms)
 
+            source_ts_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+            if source_ts_ms <= 0:
+                source_ts_ms = (frame_idx / max(1.0, fps_in)) * 1000.0
+
             perf = {
                 "fps": smooth_fps,
                 "total_ms": total_ms,
-                "det_ms": det_ms
+                "det_ms": det_ms,
+                "frame_id": frame_idx,
+                "source_timestamp_ms": source_ts_ms,
+                "completion_timestamp": time.time(),
+                "result_age_ms": total_ms,
+                "weather": weather_info.get("condition_tag", "CLEAR_DAY") if weather_info else None
             }
 
             # 13. Render Multi-Layer Perception HUD
@@ -713,11 +848,10 @@ def process_video(
                 writer.write(annotated)
 
             if not args.headless:
-                display_frame, _ = fit_frame_to_display(
-                    annotated,
-                    max_display_w=1280 if getattr(args, "fit_window", False) else 1600,
-                    max_display_h=720 if getattr(args, "fit_window", False) else 900
-                )
+                if getattr(args, "fit_window", False):
+                    display_frame, _ = fit_frame_to_display(annotated, max_display_w=1280, max_display_h=720)
+                else:
+                    display_frame = annotated  # True to native video size
                 cv2.imshow(config.WINDOW_NAME, display_frame)
                 key = cv2.waitKey(1) & 0xFF
                 if key == ord('q') or key == 27:
@@ -844,7 +978,8 @@ def main() -> None:
         show_intersections=args.enable_intersections,
         show_damage=args.enable_damage,
         show_traffic=not args.no_traffic,
-        show_hud=not args.no_hud
+        show_hud=not args.no_hud,
+        show_bev=not args.no_bev
     )
 
     # 5. Resolve Universal Input Source

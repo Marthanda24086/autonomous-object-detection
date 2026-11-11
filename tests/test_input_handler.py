@@ -13,6 +13,8 @@ def test_supported_extensions_defined():
     assert ".jpg" in IMAGE_EXTENSIONS
     assert ".png" in IMAGE_EXTENSIONS
     assert ".webp" in IMAGE_EXTENSIONS
+    assert ".heic" in IMAGE_EXTENSIONS
+    assert ".heif" in IMAGE_EXTENSIONS
     assert ".tiff" in IMAGE_EXTENSIONS
     assert ".mp4" in VIDEO_EXTENSIONS
     assert ".mkv" in VIDEO_EXTENSIONS

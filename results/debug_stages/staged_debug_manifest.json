@@ -1,0 +1,113 @@
+[
+  {
+    "test_case": "sample_frame_0000",
+    "dimensions": "1280x720",
+    "raw_detections_count": 1,
+    "filtered_detections_count": 1,
+    "lane_valid": true,
+    "left_lane_pts": 25,
+    "right_lane_pts": 25,
+    "corridor_source": "adaptive_lanes",
+    "damages_count": 1,
+    "damages": [
+      {
+        "code": "D40",
+        "bbox": [
+          864,
+          423,
+          937,
+          513
+        ],
+        "is_dl": false,
+        "relation": "INSIDE_DRIVING_PATH"
+      }
+    ],
+    "blockage_state": "CLEAR",
+    "evidence_reason": "Ego driving corridor free of physical obstacles (POTHOLE surface roughness ahead)",
+    "lateral_clearance_px": 460.8,
+    "risk_status": "CAUTION"
+  },
+  {
+    "test_case": "sample3_frame_0000",
+    "dimensions": "1920x1080",
+    "raw_detections_count": 13,
+    "filtered_detections_count": 6,
+    "lane_valid": true,
+    "left_lane_pts": 25,
+    "right_lane_pts": 25,
+    "corridor_source": "adaptive_lanes",
+    "damages_count": 1,
+    "damages": [
+      {
+        "code": "D10",
+        "bbox": [
+          547,
+          781,
+          707,
+          790
+        ],
+        "is_dl": false,
+        "relation": "INSIDE_DRIVING_PATH"
+      }
+    ],
+    "blockage_state": "FULLY_OBSTRUCTED",
+    "evidence_reason": "Ego lane FULLY BLOCKED by stationary CAR (occupancy: 100%)",
+    "lateral_clearance_px": 0.0,
+    "risk_status": "STOP"
+  },
+  {
+    "test_case": "curved_road",
+    "dimensions": "1280x720",
+    "raw_detections_count": 0,
+    "filtered_detections_count": 0,
+    "lane_valid": true,
+    "left_lane_pts": 25,
+    "right_lane_pts": 25,
+    "corridor_source": "adaptive_lanes",
+    "damages_count": 0,
+    "damages": [],
+    "blockage_state": "CLEAR",
+    "evidence_reason": "Ego driving corridor free of stationary blockages",
+    "lateral_clearance_px": 460.8,
+    "risk_status": "STOP"
+  },
+  {
+    "test_case": "pothole_hazard",
+    "dimensions": "1280x720",
+    "raw_detections_count": 2,
+    "filtered_detections_count": 1,
+    "lane_valid": true,
+    "left_lane_pts": 25,
+    "right_lane_pts": 25,
+    "corridor_source": "adaptive_lanes",
+    "damages_count": 2,
+    "damages": [
+      {
+        "code": "D40",
+        "bbox": [
+          865,
+          424,
+          937,
+          514
+        ],
+        "is_dl": false,
+        "relation": "NEAR_DRIVING_PATH"
+      },
+      {
+        "code": "D10",
+        "bbox": [
+          500,
+          324,
+          781,
+          341
+        ],
+        "is_dl": false,
+        "relation": "OUTSIDE_DRIVING_PATH"
+      }
+    ],
+    "blockage_state": "CLEAR",
+    "evidence_reason": "Ego driving corridor free of stationary blockages",
+    "lateral_clearance_px": 460.8,
+    "risk_status": "STOP"
+  }
+]

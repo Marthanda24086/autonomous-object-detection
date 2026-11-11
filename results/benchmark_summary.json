@@ -1,0 +1,16 @@
+{
+  "device": "cpu",
+  "resolution": "1920x1080",
+  "num_frames": 20,
+  "elapsed_sec": 4.74,
+  "fps": 4.22,
+  "latency_ms": {
+    "mean": 237.14,
+    "std": 245.36,
+    "p50": 114.17,
+    "p90": 474.82,
+    "p95": 506.2,
+    "p99": 934.57,
+    "detection_mean": 51.6
+  }
+}

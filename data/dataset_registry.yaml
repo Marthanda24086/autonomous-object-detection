@@ -1,0 +1,104 @@
+datasets:
+  - id: bdd100k
+    name: "BDD100K: A Diverse Driving Dataset for Heterogeneous Multitask Learning"
+    homepage: "https://www.bdd100k.com/"
+    paper_url: "https://arxiv.org/abs/1805.04687"
+    authors: "Fisher Yu, Haofeng Chen, Xin Wang, Wenqi Xian, Yingying Chen, Fangchen Liu, Vashisht Madhavan, Trevor Darrell"
+    year: 2020
+    version: "v1.0"
+    license: "BSD 3-Clause License (Academic & Research Use)"
+    tasks:
+      - "100k 2D Bounding Box Detection"
+      - "100k Drivable Area Segmentation"
+      - "100k Lane Marking Detection"
+      - "Semantic Segmentation"
+      - "Multi-Object Tracking (MOT)"
+    conditions:
+      - "Daytime Clear"
+      - "Nighttime"
+      - "Rainy / Wet"
+      - "Foggy / Overcast"
+      - "Snowy"
+    classes_detection: ["pedestrian", "rider", "car", "truck", "bus", "train", "motorcycle", "bicycle", "traffic light", "traffic sign"]
+    total_images: 100000
+    access_requirements: "Free registration required at bdd100k.com. Direct redistributable download restricted."
+
+  - id: rdd2022
+    name: "RDD2022: Global Road Damage Detection Challenge Dataset"
+    homepage: "https://crddc2022.sekilab.global/"
+    paper_url: "https://doi.org/10.1109/BigData55660.2022.10021040"
+    authors: "Deeksha Arya, Hiroya Maeda, Sanjay Kumar Ghosh, Durga Toshniwal, Alexander Mraz, Takehiro Kashiyama, Yoshihide Sekimoto"
+    year: 2022
+    version: "2022"
+    license: "Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    tasks:
+      - "Pothole Detection (D40)"
+      - "Longitudinal Cracking Detection (D00)"
+      - "Transverse Cracking Detection (D10)"
+      - "Alligator Cracking Detection (D20)"
+    annotation_format: "Pascal VOC XML (converted to YOLO format via scripts/prepare_road_damage_dataset.py)"
+    countries: ["Japan", "India", "Czech Republic", "Norway", "United States", "China"]
+    sensor_perspective: "Front-facing vehicle dashboard camera (Chinese subset contains handheld/drone imagery evaluated separately)"
+    total_images: 47420
+
+  - id: cityscapes
+    name: "The Cityscapes Dataset for Semantic Urban Scene Understanding"
+    homepage: "https://www.cityscapes-dataset.com/"
+    paper_url: "https://arxiv.org/abs/1604.01685"
+    authors: "Marius Cordts, Mohamed Omran, Sebastian Ramos, Timo Rehfeld, Markus Enzweiler, Rodrigo Benenson, Uwe Franke, Stefan Roth, Bernt Schiele"
+    year: 2016
+    license: "Custom Non-commercial Academic License"
+    tasks:
+      - "19-Class Pixel-Level Semantic Segmentation"
+      - "Instance-Level Vehicle/Pedestrian Segmentation"
+    evaluation_classes:
+      - road
+      - sidewalk
+      - building
+      - wall
+      - fence
+      - pole
+      - traffic light
+      - traffic sign
+      - vegetation
+      - terrain
+      - sky
+      - person
+      - rider
+      - car
+      - truck
+      - bus
+      - train
+      - motorcycle
+      - bicycle
+    total_images: 5000
+
+  - id: acdc
+    name: "ACDC: Adverse Conditions Dataset with Correspondences for Semantic Driving Scene Understanding"
+    homepage: "https://acdc.vision.ee.ethz.ch/"
+    paper_url: "https://arxiv.org/abs/2104.13395"
+    authors: "Christos Sakaridis, Dengxin Dai, Luc Van Gool"
+    year: 2021
+    license: "Non-commercial Academic Research License"
+    tasks:
+      - "Adverse Condition Semantic Understanding"
+      - "Uncertainty-Aware Boundary Segmentation"
+    condition_splits:
+      - "Fog (1,006 images)"
+      - "Night (1,006 images)"
+      - "Rain (1,006 images)"
+      - "Snow (1,006 images)"
+    total_images: 4006
+
+  - id: coco
+    name: "Microsoft COCO: Common Objects in Context"
+    homepage: "https://cocodataset.org/"
+    paper_url: "https://arxiv.org/abs/1405.0312"
+    authors: "Tsung-Yi Lin et al."
+    year: 2014
+    license: "Creative Commons Attribution 4.0 International (CC BY 4.0)"
+    tasks:
+      - "80-Class General Object Detection"
+      - "Instance Segmentation"
+    usage_in_forensiroad: "Pretrained backbone baseline representation"
+    total_images: 123287

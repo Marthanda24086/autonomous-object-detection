@@ -12,5 +12,10 @@ lap>=0.5.12
 pandas>=2.0.0
 matplotlib>=3.7.0
 
+# Image Processing, Smartphone EXIF & HEIF Support
+pillow>=9.0.0
+pi-heif>=0.14.0
+pyyaml>=6.0.0
+
 # Automated Testing
 pytest>=7.4.0

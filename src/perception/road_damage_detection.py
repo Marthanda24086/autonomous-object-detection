@@ -192,7 +192,13 @@ class RoadDamageDetector:
                 if results and len(results) > 0 and results[0].boxes:
                     for idx, box in enumerate(results[0].boxes):
                         xyxy = box.xyxy[0].cpu().numpy().tolist()
-                        x1, y1, x2, y2 = [int(v) for v in xyxy]
+                        raw_x1, raw_y1, raw_x2, raw_y2 = [int(v) for v in xyxy]
+                        x1 = max(0, min(w - 1, raw_x1))
+                        y1 = max(0, min(h - 1, raw_y1))
+                        x2 = max(0, min(w - 1, raw_x2))
+                        y2 = max(0, min(h - 1, raw_y2))
+                        if x2 <= x1 or y2 <= y1:
+                            continue
                         conf = float(box.conf[0].cpu().numpy())
                         cls_id = int(box.cls[0].cpu().numpy())
                         cname = self.model.names.get(cls_id, "D40")
@@ -231,66 +237,97 @@ class RoadDamageDetector:
         frame_h: int
     ) -> List[Dict[str, Any]]:
         """
-        Multi-scale cavity extractor with CLAHE contrast normalization.
-        Focuses on the road horizon downwards ($0.45H$ to $H$).
+        Extracts localized road surface depressions and cavities using Morphological
+        Black Top-Hat filtering. Operates strictly within the road surface ROI
+        (y in [0.45*H, 0.88*H]), excluding vehicle hood and frame borders.
         """
         items: List[Dict[str, Any]] = []
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-        # Apply CLAHE to resolve potholes under harsh sunlight and shadowing
-        clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
-        enhanced = clahe.apply(gray)
-
-        # Region of interest: road horizon down to bottom
-        y_horizon = int(frame_h * 0.45)
+        # 1. Road surface ROI: from horizon down to bumper limit (0.88 H)
+        y_top = int(frame_h * 0.45)
+        y_bottom = int(frame_h * 0.88)
+        
         roi_mask = np.zeros((frame_h, frame_w), dtype=np.uint8)
-        roi_mask[y_horizon:frame_h, :] = 255
+        # Trapezoidal central driving surface
+        roi_pts = np.array([
+            (int(frame_w * 0.12), y_bottom),
+            (int(frame_w * 0.35), y_top),
+            (int(frame_w * 0.65), y_top),
+            (int(frame_w * 0.88), y_bottom)
+        ], dtype=np.int32)
+        cv2.fillPoly(roi_mask, [roi_pts], 255)
+
         if drivable_mask is not None:
             roi_mask = cv2.bitwise_and(roi_mask, drivable_mask)
 
-        # Adaptive thresholding for localized surface depressions
-        blurred = cv2.GaussianBlur(enhanced, (7, 7), 0)
-        adaptive_dark = cv2.adaptiveThreshold(
-            blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 9
-        )
-        cavity_mask = cv2.bitwise_and(adaptive_dark, roi_mask)
+        # 2. Local background luminance subtraction (isolates true depressions across varying asphalt shades)
+        bg = cv2.boxFilter(gray, -1, (101, 101))
+        depressions = cv2.subtract(bg, gray)
+        dep_roi = cv2.bitwise_and(depressions, roi_mask)
 
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        cavity_mask = cv2.morphologyEx(cavity_mask, cv2.MORPH_OPEN, kernel)
+        # 3. Threshold significant road surface depressions
+        _, thresh = cv2.threshold(dep_roi, 20, 255, cv2.THRESH_BINARY)
+        # Morphological clean up to merge close fragments
+        merge_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+        thresh = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, merge_k)
 
-        contours, _ = cv2.findContours(cavity_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        min_pothole_area = (frame_w * frame_h) * 0.0006
-        max_pothole_area = (frame_w * frame_h) * 0.08
+        contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        min_pothole_area = (frame_w * frame_h) * 0.0003
+        max_pothole_area = (frame_w * frame_h) * 0.025
 
         idx = 1
         for cnt in contours:
             area = cv2.contourArea(cnt)
-            if min_pothole_area < area < max_pothole_area:
-                x, y, bw, bh = cv2.boundingRect(cnt)
-                aspect_ratio = float(bw) / float(max(1, bh))
+            if area < min_pothole_area or area > max_pothole_area:
+                continue
 
-                if 0.35 <= aspect_ratio <= 2.6:
-                    code = "D40"  # Pothole
-                    conf = min(0.89, 0.52 + (area / max_pothole_area) * 0.40)
-                else:
-                    code = "D00" if aspect_ratio < 0.35 else "D10"  # Longitudinal vs Transverse crack
-                    conf = 0.65
+            x, y, bw, bh = cv2.boundingRect(cnt)
 
-                item = self._build_damage_record(
-                    idx=idx,
-                    code=code,
-                    conf=conf,
-                    bbox=[x, y, x + bw, y + bh],
-                    frame_w=frame_w,
-                    frame_h=frame_h,
-                    drivable_mask=drivable_mask,
-                    corridor_info=corridor_info,
-                    is_dl=False
-                )
-                items.append(item)
-                idx += 1
-                if idx > 8:
-                    break
+            # Exclude detections touching ROI borders or frame edges
+            if x <= 5 or (x + bw) >= frame_w - 5 or (y + bh) >= y_bottom:
+                continue
+
+            # Physical bounding limits for perspective foreshortening
+            if bh > int(frame_h * 0.18) or bw > int(frame_w * 0.30):
+                continue
+
+            aspect_ratio = float(bw) / float(max(1, bh))
+
+            # Potholes (D40): moderately elliptical cavities
+            if 0.40 <= aspect_ratio <= 2.8 and bh >= 10:
+                code = "D40"
+                conf = min(0.85, 0.55 + (area / max_pothole_area) * 0.30)
+                severity = "SEVERE" if area > (frame_w * frame_h * 0.010) else ("MODERATE" if area > (frame_w * frame_h * 0.003) else "MILD")
+            # Longitudinal crack (D00): narrow vertical defect
+            elif aspect_ratio < 0.40 and bh >= 25 and bw <= 25:
+                code = "D00"
+                conf = 0.62
+                severity = "MODERATE" if bh > 60 else "MILD"
+            # Transverse crack (D10): narrow horizontal defect
+            elif aspect_ratio > 2.8 and bw >= 35 and bh <= 20:
+                code = "D10"
+                conf = 0.60
+                severity = "MODERATE" if bw > 80 else "MILD"
+            else:
+                continue
+
+            item = self._build_damage_record(
+                idx=idx,
+                code=code,
+                conf=conf,
+                severity=severity,
+                bbox=[x, y, x + bw, y + bh],
+                frame_w=frame_w,
+                frame_h=frame_h,
+                drivable_mask=drivable_mask,
+                corridor_info=corridor_info,
+                is_dl=False
+            )
+            items.append(item)
+            idx += 1
+            if idx > 6:
+                break
 
         return items
 
@@ -304,10 +341,16 @@ class RoadDamageDetector:
         frame_h: int,
         drivable_mask: Optional[np.ndarray],
         corridor_info: Optional[Dict[str, Any]],
-        is_dl: bool
+        is_dl: bool,
+        severity: str = "MODERATE"
     ) -> Dict[str, Any]:
-        """Constructs standardized damage perception record with 3-tier path classification."""
-        x1, y1, x2, y2 = bbox
+        """Constructs standardized damage perception record with 3-tier path classification and severity."""
+        raw_x1, raw_y1, raw_x2, raw_y2 = bbox
+        x1 = max(0, min(frame_w - 1, int(raw_x1)))
+        y1 = max(0, min(frame_h - 1, int(raw_y1)))
+        x2 = max(0, min(frame_w - 1, int(raw_x2)))
+        y2 = max(0, min(frame_h - 1, int(raw_y2)))
+
         bw = max(1, x2 - x1)
         bh = max(1, y2 - y1)
         cx = int((x1 + x2) / 2.0)
@@ -330,18 +373,39 @@ class RoadDamageDetector:
             in_drivable = bool(drivable_mask[sample_y, sample_x] > 0)
 
         # Path-relative classification: INSIDE_DRIVING_PATH, NEAR_DRIVING_PATH, OUTSIDE_DRIVING_PATH
-        corr_x_min = corridor_info.get("x_min", int(frame_w * 0.30)) if corridor_info else int(frame_w * 0.30)
-        corr_x_max = corridor_info.get("x_max", int(frame_w * 0.70)) if corridor_info else int(frame_w * 0.70)
-        corr_y_min = corridor_info.get("y_min", int(frame_h * 0.40)) if corridor_info else int(frame_h * 0.40)
+        # Use precise point-in-polygon testing against corridor polygon
+        in_corridor = False
+        path_relation = "OUTSIDE_DRIVING_PATH"
 
-        in_corridor = not (x2 < corr_x_min or x1 > corr_x_max or y2 < corr_y_min)
+        poly_data = corridor_info.get("corridor_polygon") or corridor_info.get("polygon") if corridor_info else None
+        if poly_data is not None and len(poly_data) >= 3:
+            poly_np = np.array(poly_data, dtype=np.int32)
+            # Evaluate ground contact point and center
+            dist_center = cv2.pointPolygonTest(poly_np, (float(cx), float(cy)), True)
+            dist_ground = cv2.pointPolygonTest(poly_np, (float(cx), float(y2)), True)
+            max_dist = max(dist_center, dist_ground)
 
-        if in_corridor:
-            path_relation = "INSIDE_DRIVING_PATH"
-        elif abs(x2 - corr_x_min) < 60 or abs(x1 - corr_x_max) < 60:
-            path_relation = "NEAR_DRIVING_PATH"
+            if max_dist >= 0:
+                in_corridor = True
+                path_relation = "INSIDE_DRIVING_PATH"
+            elif max_dist >= -40:
+                in_corridor = False
+                path_relation = "NEAR_DRIVING_PATH"
+            else:
+                in_corridor = False
+                path_relation = "OUTSIDE_DRIVING_PATH"
         else:
-            path_relation = "OUTSIDE_DRIVING_PATH"
+            # Fallback geometric check
+            corr_x_min = corridor_info.get("x_min", int(frame_w * 0.32)) if corridor_info else int(frame_w * 0.32)
+            corr_x_max = corridor_info.get("x_max", int(frame_w * 0.68)) if corridor_info else int(frame_w * 0.68)
+            corr_y_min = corridor_info.get("y_min", int(frame_h * 0.45)) if corridor_info else int(frame_h * 0.45)
+            in_corridor = not (x2 < corr_x_min or x1 > corr_x_max or y2 < corr_y_min)
+            if in_corridor:
+                path_relation = "INSIDE_DRIVING_PATH"
+            elif abs(x2 - corr_x_min) < 50 or abs(x1 - corr_x_max) < 50:
+                path_relation = "NEAR_DRIVING_PATH"
+            else:
+                path_relation = "OUTSIDE_DRIVING_PATH"
 
         type_desc = config.DAMAGE_CLASSES.get(code, "Road Surface Defect")
 
@@ -349,6 +413,7 @@ class RoadDamageDetector:
             "damage_id": idx,
             "damage_code": code,
             "damage_type": type_desc,
+            "severity": severity,
             "confidence": round(conf, 2),
             "bbox": [x1, y1, x2, y2],
             "center": (cx, cy),

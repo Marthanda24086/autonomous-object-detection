@@ -1,7 +1,7 @@
 # RDD2022 Road Damage Dataset Configuration for Ultralytics YOLO26
 # Path: configs/road_damage.yaml
 
-path: ../datasets/rdd2022  # dataset root dir
+path: datasets/rdd2022  # dataset root dir
 train: images/train       # train images (relative to 'path')
 val: images/val           # val images (relative to 'path')
 test: images/test         # optional test images

@@ -52,33 +52,45 @@ def convert_voc_xml_to_yolo(xml_file: str, img_w: int, img_h: int) -> List[str]:
     return yolo_lines
 
 
-def generate_mock_rdd_dataset(target_dir: str, num_samples: int = 10) -> None:
-    """Generates synthetic RDD format images and annotations for offline validation."""
+def generate_mock_rdd_dataset(target_dir: str, num_samples: int = 12) -> None:
+    """Generates synthetic RDD format images and annotations across all 4 classes for offline validation."""
     import cv2
     import numpy as np
 
     print(f"Creating mock RDD2022 dataset structure at: {target_dir}")
-    images_dir = os.path.join(target_dir, "images", "train")
-    labels_dir = os.path.join(target_dir, "labels", "train")
-    os.makedirs(images_dir, exist_ok=True)
-    os.makedirs(labels_dir, exist_ok=True)
+    for split in ["train", "val"]:
+        split_samples = max(2, num_samples // 4 if split == "val" else num_samples)
+        images_dir = os.path.join(target_dir, "images", split)
+        labels_dir = os.path.join(target_dir, "labels", split)
+        os.makedirs(images_dir, exist_ok=True)
+        os.makedirs(labels_dir, exist_ok=True)
 
-    for i in range(num_samples):
-        img_name = f"rdd_sample_{i:03d}.jpg"
-        lbl_name = f"rdd_sample_{i:03d}.txt"
+        for i in range(split_samples):
+            img_name = f"rdd_{split}_{i:03d}.jpg"
+            lbl_name = f"rdd_{split}_{i:03d}.txt"
+            cls_id = i % 4  # Cycle through D00, D10, D20, D40
 
-        # Create realistic synthetic road image
-        img = np.full((640, 640, 3), 70, dtype=np.uint8)  # Asphalt
-        # Draw synthetic pothole
-        cv2.circle(img, (320, 400), 40, (30, 30, 30), -1)
-        cv2.circle(img, (320, 400), 42, (15, 15, 15), 2)
-        cv2.imwrite(os.path.join(images_dir, img_name), img)
+            # Create synthetic road image
+            img = np.full((640, 640, 3), 60 + (i * 3) % 40, dtype=np.uint8)  # Asphalt
+            if cls_id == 3:  # Pothole
+                cv2.circle(img, (320, 400), 40, (25, 25, 25), -1)
+                cv2.circle(img, (320, 400), 44, (10, 10, 10), 2)
+            elif cls_id == 0:  # Longitudinal Crack
+                cv2.line(img, (320, 200), (330, 500), (20, 20, 20), 4)
+            elif cls_id == 1:  # Transverse Crack
+                cv2.line(img, (200, 380), (450, 390), (20, 20, 20), 4)
+            else:  # Alligator Crack
+                cv2.rectangle(img, (260, 320), (380, 440), (20, 20, 20), 2)
+                cv2.line(img, (260, 320), (380, 440), (20, 20, 20), 2)
+                cv2.line(img, (260, 440), (380, 320), (20, 20, 20), 2)
 
-        # Write YOLO label (Class 3 = Pothole D40, centered at 320/640=0.5, 400/640=0.625)
-        with open(os.path.join(labels_dir, lbl_name), "w") as f:
-            f.write("3 0.500000 0.625000 0.130000 0.130000\n")
+            cv2.imwrite(os.path.join(images_dir, img_name), img)
 
-    print(f"Generated {num_samples} mock RDD training samples successfully.")
+            # Write YOLO label (normalized x_center y_center width height)
+            with open(os.path.join(labels_dir, lbl_name), "w", encoding="utf-8") as f:
+                f.write(f"{cls_id} 0.500000 0.600000 0.180000 0.180000\n")
+
+    print(f"Generated mock RDD2022 dataset with {num_samples} train and val samples across all 4 classes.")
 
 
 def prepare_dataset(source_rdd_dir: str, output_yolo_dir: str, val_split: float = 0.2) -> None:

@@ -18,6 +18,7 @@ from typing import Dict, List, Any, Optional, Tuple
 import cv2
 import numpy as np
 import src.config as config
+from src.perception.bev_projection import BirdEyeViewProjector
 
 
 class DashboardVisualizer:
@@ -35,7 +36,8 @@ class DashboardVisualizer:
         show_intersections: bool = True,
         show_damage: bool = True,
         show_traffic: bool = True,
-        show_hud: bool = True
+        show_hud: bool = True,
+        show_bev: bool = True
     ):
         """
         Initialize DashboardVisualizer.
@@ -49,6 +51,7 @@ class DashboardVisualizer:
             show_damage: Whether to render detected potholes and road defects.
             show_traffic: Whether to render traffic signals and signs.
             show_hud: Whether to render HUD telemetry panel.
+            show_bev: Whether to render Bird's-Eye-View (BEV) top-down radar map inset.
         """
         self.show_corridor = show_corridor
         self.show_lanes = show_lanes
@@ -58,6 +61,8 @@ class DashboardVisualizer:
         self.show_damage = show_damage
         self.show_traffic = show_traffic
         self.show_hud = show_hud
+        self.show_bev = show_bev
+        self.bev_projector = BirdEyeViewProjector(bev_width=220, bev_height=260)
 
     def render(
         self,
@@ -136,6 +141,18 @@ class DashboardVisualizer:
                 scale=scale
             )
 
+        # 10. Bird's-Eye-View (BEV) Top-Down Inset (Top-Right)
+        if self.show_bev and w >= 640 and h >= 480:
+            self._draw_bev_inset(
+                canvas=canvas,
+                frame_w=w,
+                frame_h=h,
+                detections=processed_detections,
+                lane_info=lane_info,
+                road_damages=road_damages,
+                scale=scale
+            )
+
         return canvas
 
     def _draw_safety_border(self, canvas: np.ndarray, width: int, height: int, status: str, scale: float) -> None:
@@ -145,6 +162,10 @@ class DashboardVisualizer:
             color = config.COLOR_STOP
         elif status == config.STATUS_CAUTION:
             color = config.COLOR_CAUTION
+        elif status in [config.STATUS_PERCEPTION_DEGRADED, config.STATUS_LOW_VISIBILITY]:
+            color = config.COLOR_DEGRADED
+        elif status == config.STATUS_UNKNOWN:
+            color = config.COLOR_UNKNOWN
         else:
             color = config.COLOR_SAFE
         cv2.rectangle(canvas, (0, 0), (width - 1, height - 1), color, border_thick)
@@ -157,28 +178,34 @@ class DashboardVisualizer:
         scale: float,
         corridor_info: Optional[Dict[str, Any]] = None
     ) -> None:
-        """Renders the clean 3-lane navigation corridor using fast local ROI blending."""
-        x_min = corridor_info.get("x_min", int(width * config.CORRIDOR_X_MIN_RATIO)) if corridor_info else int(width * config.CORRIDOR_X_MIN_RATIO)
-        x_max = corridor_info.get("x_max", int(width * config.CORRIDOR_X_MAX_RATIO)) if corridor_info else int(width * config.CORRIDOR_X_MAX_RATIO)
-        y_min = int(height * config.CORRIDOR_Y_MIN_RATIO)
-        y_max = int(height * config.CORRIDOR_Y_MAX_RATIO)
+        """Renders the true geometric perspective corridor polygon."""
+        poly_pts = None
+        if corridor_info:
+            poly_data = corridor_info.get("corridor_polygon") or corridor_info.get("polygon")
+            if poly_data and len(poly_data) >= 3:
+                poly_pts = np.array(poly_data, dtype=np.int32)
 
-        # Fast local ROI blending: avoids allocating full-frame copy
-        x_min_c = max(0, min(width - 1, x_min))
-        x_max_c = max(0, min(width, x_max))
-        y_min_c = max(0, min(height - 1, y_min))
-        y_max_c = max(0, min(height, y_max))
+        if poly_pts is None:
+            # Fallback perspective trapezoid converging toward vanishing point
+            poly_pts = np.array([
+                [int(width * 0.28), height],
+                [int(width * 0.42), int(height * 0.55)],
+                [int(width * 0.58), int(height * 0.55)],
+                [int(width * 0.72), height]
+            ], dtype=np.int32)
 
-        if x_max_c > x_min_c and y_max_c > y_min_c:
-            sub = canvas[y_min_c:y_max_c, x_min_c:x_max_c]
-            corr_bg = np.full_like(sub, config.COLOR_CORRIDOR)
-            cv2.addWeighted(corr_bg, 0.12, sub, 0.88, 0, sub)
+        # Draw semi-transparent corridor overlay
+        overlay = canvas.copy()
+        cv2.fillPoly(overlay, [poly_pts], config.COLOR_CORRIDOR)
+        cv2.addWeighted(overlay, 0.16, canvas, 0.84, 0, canvas)
 
-        # Corridor Boundary Lines
+        # Draw crisp corridor boundary contour
         line_thick = max(2, int(2.5 * scale))
-        cv2.rectangle(canvas, (x_min, y_min), (x_max, y_max), config.COLOR_CORRIDOR, line_thick, cv2.LINE_AA)
+        cv2.polylines(canvas, [poly_pts], isClosed=True, color=config.COLOR_CORRIDOR, thickness=line_thick, lineType=cv2.LINE_AA)
 
         # Zone Labels & Divider Markers
+        x_min = int(np.min(poly_pts[:, 0]))
+        y_min = int(np.min(poly_pts[:, 1]))
         font = cv2.FONT_HERSHEY_SIMPLEX
         font_scale = max(0.40, 0.52 * scale)
         text_thick = max(1, int(1.5 * scale))
@@ -255,6 +282,10 @@ class DashboardVisualizer:
 
     def _draw_object_detection(self, canvas: np.ndarray, det: Dict[str, Any], scale: float) -> None:
         """Renders bounding box, risk-colored badge, class name, ID, proximity, and motion."""
+        # Avoid double-rendering road hazard if dedicated damage overlay is active
+        if det.get("super_category") == "road_hazard" and self.show_damage:
+            return
+
         x1, y1, x2, y2 = [int(v) for v in det["bbox"]]
         class_name = det["class_name"].capitalize()
         confidence = det["confidence"]
@@ -291,14 +322,19 @@ class DashboardVisualizer:
         box_width = max(w1, w2) + int(12 * scale)
         box_height = h1 + h2 + int(14 * scale)
 
-        badge_y1 = max(0, y1 - box_height - int(4 * scale))
+        # Dynamic boundary-aware badge positioning to prevent off-screen clipping
+        badge_x1 = max(0, min(canvas.shape[1] - box_width - 2, x1))
+        if y1 < box_height + int(38 * scale):
+            badge_y1 = min(canvas.shape[0] - box_height - 2, y2 + int(4 * scale))
+        else:
+            badge_y1 = max(0, y1 - box_height - int(4 * scale))
         badge_y2 = badge_y1 + box_height
 
-        cv2.rectangle(canvas, (x1, badge_y1), (x1 + box_width, badge_y2), color, -1)
+        cv2.rectangle(canvas, (badge_x1, badge_y1), (badge_x1 + box_width, badge_y2), color, -1)
         text_color = (0, 0, 0) if risk == config.STATUS_CAUTION else (255, 255, 255)
 
-        cv2.putText(canvas, label_line1, (x1 + int(6 * scale), badge_y1 + h1 + int(4 * scale)), font, font_scale, text_color, text_thick, cv2.LINE_AA)
-        cv2.putText(canvas, label_line2, (x1 + int(6 * scale), badge_y1 + h1 + h2 + int(9 * scale)), font, font_scale, text_color, text_thick, cv2.LINE_AA)
+        cv2.putText(canvas, label_line1, (badge_x1 + int(6 * scale), badge_y1 + h1 + int(4 * scale)), font, font_scale, text_color, text_thick, cv2.LINE_AA)
+        cv2.putText(canvas, label_line2, (badge_x1 + int(6 * scale), badge_y1 + h1 + h2 + int(9 * scale)), font, font_scale, text_color, text_thick, cv2.LINE_AA)
 
         if motion and motion not in ["N/A", "stationary"]:
             cv2.putText(canvas, f"[{motion}]", (x1, min(canvas.shape[0] - 5, y2 + int(18 * scale))), font, font_scale * 0.90, config.COLOR_ACCENT, text_thick, cv2.LINE_AA)
@@ -349,7 +385,7 @@ class DashboardVisualizer:
         panel_x1 = int(18 * scale)
         panel_y1 = int(48 * scale)
         panel_w = int(295 * scale)
-        panel_h = int(310 * scale)
+        panel_h = int(360 * scale)
 
         h, w = canvas.shape[:2]
         if panel_y1 + panel_h > h:
@@ -376,6 +412,12 @@ class DashboardVisualizer:
         elif overall_status == config.STATUS_CAUTION:
             status_bg = config.COLOR_CAUTION
             status_fg = (0, 0, 0)
+        elif overall_status in [config.STATUS_PERCEPTION_DEGRADED, config.STATUS_LOW_VISIBILITY]:
+            status_bg = config.COLOR_DEGRADED
+            status_fg = (255, 255, 255)
+        elif overall_status == config.STATUS_UNKNOWN:
+            status_bg = config.COLOR_UNKNOWN
+            status_fg = (255, 255, 255)
         else:
             status_bg = config.COLOR_SAFE
             status_fg = (255, 255, 255)
@@ -395,14 +437,27 @@ class DashboardVisualizer:
         # Performance Metrics
         fps_val = perf_metrics.get("fps", 0.0) if perf_metrics else 0.0
         tot_ms = perf_metrics.get("total_ms", 0.0) if perf_metrics else 0.0
+        frame_id = int(perf_metrics.get("frame_id", 0)) if perf_metrics else 0
         curr_y = badge_rect_y2 + int(20 * scale)
-        cv2.putText(canvas, f"FPS: {fps_val:.1f} | Latency: {tot_ms:.1f} ms", (panel_x1 + int(15 * scale), curr_y), font, font_sub, config.COLOR_TEXT, text_thick, cv2.LINE_AA)
+        if frame_id > 0:
+            cv2.putText(canvas, f"Frame #{frame_id} | FPS: {fps_val:.1f} ({tot_ms:.1f}ms)", (panel_x1 + int(15 * scale), curr_y), font, font_sub, config.COLOR_TEXT, text_thick, cv2.LINE_AA)
+        else:
+            cv2.putText(canvas, f"FPS: {fps_val:.1f} | Latency: {tot_ms:.1f} ms", (panel_x1 + int(15 * scale), curr_y), font, font_sub, config.COLOR_TEXT, text_thick, cv2.LINE_AA)
 
         # Road Surface & Lane Departure Status
         curr_y += int(17 * scale)
         road_status = f"Road: {road_info.get('curvature', 'STRAIGHT')}" if road_info else "Road: Nominal"
         dep_status = lane_info.get("departure_status", "CENTERED") if lane_info else "CENTERED"
         cv2.putText(canvas, f"{road_status} | Lane: {dep_status}", (panel_x1 + int(15 * scale), curr_y), font, font_sub, (180, 220, 255), text_thick, cv2.LINE_AA)
+
+        # Blocked Lane Intelligence
+        blocked_ev = risk_result.get("blocked_lane_event")
+        if blocked_ev:
+            b_state = getattr(blocked_ev, "blockage_state", None) or (blocked_ev.get("blockage_state") if isinstance(blocked_ev, dict) else "CLEAR")
+            b_clearance = getattr(blocked_ev, "available_lateral_clearance_px", 0.0) or (blocked_ev.get("available_lateral_clearance_px", 0.0) if isinstance(blocked_ev, dict) else 0.0)
+            curr_y += int(16 * scale)
+            b_col = config.COLOR_STOP if b_state == "FULLY_OBSTRUCTED" else (config.COLOR_CAUTION if b_state == "PARTIALLY_OBSTRUCTED" else (180, 255, 180))
+            cv2.putText(canvas, f"Ego Lane: {b_state}", (panel_x1 + int(15 * scale), curr_y), font, font_sub, b_col, text_thick, cv2.LINE_AA)
 
         # Separator line
         curr_y += int(9 * scale)
@@ -443,3 +498,36 @@ class DashboardVisualizer:
             cv2.putText(canvas, f"Primary Hazard: {haz_cls}", (panel_x1 + int(15 * scale), curr_y), font, font_sub, status_bg, text_thick, cv2.LINE_AA)
             curr_y += int(15 * scale)
             cv2.putText(canvas, f"Location: {haz_prox} ({haz_corr})", (panel_x1 + int(15 * scale), curr_y), font, font_sub * 0.90, (200, 200, 200), text_thick, cv2.LINE_AA)
+
+    def _draw_bev_inset(
+        self,
+        canvas: np.ndarray,
+        frame_w: int,
+        frame_h: int,
+        detections: List[Dict[str, Any]],
+        lane_info: Optional[Dict[str, Any]],
+        road_damages: Optional[List[Dict[str, Any]]],
+        scale: float
+    ) -> None:
+        """Renders Bird's-Eye-View (BEV) radar display as a Picture-in-Picture inset in the top-right."""
+        bev_canvas = self.bev_projector.render_bev_canvas(
+            frame_w=frame_w,
+            frame_h=frame_h,
+            detections=detections,
+            lane_info=lane_info,
+            road_damages=road_damages
+        )
+        bh, bw = bev_canvas.shape[:2]
+
+        # Position in top-right corner
+        margin = int(18 * scale)
+        x2 = frame_w - margin
+        x1 = x2 - bw
+        y1 = int(48 * scale)
+        y2 = y1 + bh
+
+        if x1 >= 0 and y2 <= frame_h:
+            # Alpha blend onto canvas
+            roi = canvas[y1:y2, x1:x2]
+            cv2.addWeighted(roi, 0.15, bev_canvas, 0.85, 0, roi)
+

@@ -85,3 +85,30 @@ def test_fit_frame_to_display():
     orig_ar = 3840.0 / 2160.0
     disp_ar = float(disp.shape[1]) / float(disp.shape[0])
     assert abs(orig_ar - disp_ar) < 0.02
+
+
+def test_read_image_robust(tmp_path):
+    """Verify robust image loader loads image and handles missing/invalid files."""
+    from src.video_pipeline import read_image_robust
+    import shutil
+    import cv2
+
+    # 1. Existing valid image
+    img = read_image_robust("data/images/test.jpg")
+    assert img is not None
+    assert img.ndim == 3
+    assert img.shape[2] == 3
+
+    # 2. Non-existent file returns None without raising exception
+    assert read_image_robust("non_existent_file.xyz") is None
+    assert read_image_robust("") is None
+
+    # 3. Unicode path support
+    temp_ascii = str(tmp_path / "temp.jpg")
+    cv2.imwrite(temp_ascii, img)
+    unicode_img_path = str(tmp_path / "дорога_test.jpg")
+    shutil.copy(temp_ascii, unicode_img_path)
+    loaded_unicode = read_image_robust(unicode_img_path)
+    assert loaded_unicode is not None
+    assert loaded_unicode.shape == img.shape
+

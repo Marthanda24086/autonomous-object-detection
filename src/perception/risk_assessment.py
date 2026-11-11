@@ -36,26 +36,13 @@ class RiskAssessor:
         road_damages: Optional[List[Dict[str, Any]]] = None,
         dividers: Optional[List[Dict[str, Any]]] = None,
         intersection_info: Optional[Dict[str, Any]] = None,
-        lane_departure_status: Optional[str] = None
+        lane_departure_status: Optional[str] = None,
+        blocked_lane_event: Optional[Any] = None,
+        weather_condition: Optional[str] = None,
+        perception_degraded: bool = False
     ) -> Dict[str, Any]:
         """
         Evaluates risk across all perception layers and calculates the aggregated system safety state.
-
-        Args:
-            detections: List of augmented obstacle detections.
-            traffic_light_state: Active traffic light signal ('RED', 'YELLOW', 'GREEN', or 'UNKNOWN').
-            road_damages: List of detected potholes, cracks, or broken pavement.
-            dividers: List of detected road dividers or medians.
-            intersection_info: Result dictionary from IntersectionDetector.
-            lane_departure_status: Lane departure warning status ('CENTERED', 'DEPARTING_LEFT', etc.).
-
-        Returns:
-            Dictionary containing:
-            - 'overall_status': 'SAFE', 'CAUTION', or 'STOP'
-            - 'explanation': Human-readable reasoning string
-            - 'primary_hazard': Highest risk obstacle dictionary or None
-            - 'primary_road_damage': Highest risk road damage dictionary or None
-            - 'processed_detections': Augmented detection list with 'risk' and 'risk_reason'
         """
         risk_rank = {config.STATUS_SAFE: 0, config.STATUS_CAUTION: 1, config.STATUS_STOP: 2}
         highest_rank = 0
@@ -103,12 +90,8 @@ class RiskAssessor:
                 prox = dmg.get("proximity", "FAR")
 
                 if in_corr and dcode == "D40":  # Pothole in driving corridor
-                    if prox == "NEAR":
-                        dmg_risk = config.STATUS_STOP
-                        r_msg = f"Critical POTHOLE directly in navigation corridor at NEAR proximity"
-                    else:
-                        dmg_risk = config.STATUS_CAUTION
-                        r_msg = f"POTHOLE detected ahead within navigation corridor ({prox} proximity)"
+                    dmg_risk = config.STATUS_CAUTION
+                    r_msg = f"Surface hazard: POTHOLE detected in driving corridor ({prox} proximity) - Reduce speed"
                 elif in_corr:  # Crack in driving corridor
                     dmg_risk = config.STATUS_CAUTION
                     r_msg = f"Road defect ({dtype}) detected inside navigation corridor"
@@ -149,16 +132,40 @@ class RiskAssessor:
                 side = "LEFT" if lane_departure_status == config.LANE_STATUS_DEPARTING_LEFT else "RIGHT"
                 reasons.append(f"Lane departure warning: Vehicle drifting toward {side} lane boundary")
 
-        # 7. Determine raw target status
+        # 7. Blocked Lane Intelligence Evaluation
+        if blocked_lane_event is not None:
+            b_state = getattr(blocked_lane_event, "blockage_state", None) or (blocked_lane_event.get("blockage_state") if isinstance(blocked_lane_event, dict) else None)
+            b_reason = getattr(blocked_lane_event, "evidence_reason", None) or (blocked_lane_event.get("evidence_reason") if isinstance(blocked_lane_event, dict) else None)
+            if b_state == "FULLY_OBSTRUCTED":
+                highest_rank = 2
+                if b_reason:
+                    reasons.append(b_reason)
+            elif b_state == "PARTIALLY_OBSTRUCTED":
+                if highest_rank < 1:
+                    highest_rank = 1
+                if b_reason:
+                    reasons.append(b_reason)
+
+        # 8. Determine raw target status
         target_status_map = {0: config.STATUS_SAFE, 1: config.STATUS_CAUTION, 2: config.STATUS_STOP}
         raw_target_status = target_status_map[highest_rank]
 
-        # 8. Apply safety hysteresis to prevent rapid flickering
+        # Environmental & Perception Degradation Overrides
+        if highest_rank == 0 and perception_degraded:
+            raw_target_status = config.STATUS_PERCEPTION_DEGRADED
+            reasons.append("Environmental visibility degraded: Drive with caution under reduced perception confidence")
+        elif highest_rank == 0 and weather_condition == "NIGHT":
+            reasons.append("Nighttime cruising conditions: Maintain safe illumination headway")
+
+        # 9. Apply safety hysteresis to prevent rapid flickering
         if raw_target_status == config.STATUS_STOP:
             self.current_system_status = config.STATUS_STOP
             self.consecutive_safe_frames = 0
         elif raw_target_status == config.STATUS_CAUTION:
             self.current_system_status = config.STATUS_CAUTION
+            self.consecutive_safe_frames = 0
+        elif raw_target_status in [config.STATUS_PERCEPTION_DEGRADED, config.STATUS_LOW_VISIBILITY]:
+            self.current_system_status = raw_target_status
             self.consecutive_safe_frames = 0
         else:
             self.consecutive_safe_frames += 1
@@ -173,8 +180,11 @@ class RiskAssessor:
         return {
             "overall_status": self.current_system_status,
             "explanation": self.last_explanation,
+            "primary_threat_reason": self.last_explanation,
+            "reasons": reasons,
             "primary_hazard": primary_hazard,
             "primary_road_damage": primary_damage,
+            "blocked_lane_event": blocked_lane_event,
             "processed_detections": detections
         }
 

@@ -136,6 +136,10 @@ class TrafficRecognizer:
         # Temporal smoothing
         history_key = str(track_id) if track_id is not None else f"{x1 // 20}_{y1 // 20}"
         if history_key not in self.tl_history:
+            # Prevent unbounded memory accumulation over long video streams
+            if len(self.tl_history) > 128:
+                oldest_key = next(iter(self.tl_history))
+                del self.tl_history[oldest_key]
             self.tl_history[history_key] = []
         
         self.tl_history[history_key].append(raw_state)

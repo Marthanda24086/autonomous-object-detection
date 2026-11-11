@@ -157,13 +157,25 @@ class YOLO26Detector:
         boxes = result.boxes
 
         for idx, box in enumerate(boxes):
-            # Extract coordinates [x1, y1, x2, y2]
+            # Extract coordinates [x1, y1, x2, y2] and clip to frame boundaries
             xyxy = box.xyxy[0].cpu().numpy().tolist()
-            x1, y1, x2, y2 = [round(float(c), 1) for c in xyxy]
+            raw_x1, raw_y1, raw_x2, raw_y2 = [float(c) for c in xyxy]
+            x1 = round(float(np.clip(raw_x1, 0, w - 1)), 1)
+            y1 = round(float(np.clip(raw_y1, 0, h - 1)), 1)
+            x2 = round(float(np.clip(raw_x2, 0, w - 1)), 1)
+            y2 = round(float(np.clip(raw_y2, 0, h - 1)), 1)
+
+            if x2 <= x1 or y2 <= y1:
+                continue
 
             conf = float(box.conf[0].cpu().numpy())
             cls_id = int(box.cls[0].cpu().numpy())
             cls_name = self.class_names.get(cls_id, f"class_{cls_id}")
+
+            # Apply Calibrated Class-Specific Thresholds
+            calibrated_min_conf = config.CLASS_CONF_THRESHOLDS.get(cls_name, self.conf_threshold)
+            if conf < calibrated_min_conf:
+                continue
 
             # Track ID if tracking is active
             track_id = None
@@ -171,11 +183,12 @@ class YOLO26Detector:
                 track_id = int(box.id[0].cpu().numpy())
 
             # Bounding box geometry
-            bw = max(0.0, x2 - x1)
-            bh = max(0.0, y2 - y1)
+            bw = max(1.0, x2 - x1)
+            bh = max(1.0, y2 - y1)
             bbox_area = round(bw * bh, 1)
             cx = round((x1 + x2) / 2.0, 1)
             cy = round((y1 + y2) / 2.0, 1)
+            ground_pt = (cx, y2)
 
             # Spatial horizontal classification
             if cx < w * 0.33:
@@ -201,6 +214,7 @@ class YOLO26Detector:
                 "bbox": [x1, y1, x2, y2],
                 "bbox_area": bbox_area,
                 "center": (cx, cy),
+                "ground_contact_pt": ground_pt,
                 "horizontal_position": h_pos,
                 "vertical_position": v_pos,
                 "track_id": track_id,
@@ -213,7 +227,38 @@ class YOLO26Detector:
         # Post-process: check for cyclist classification (person overlapping bicycle)
         self._tag_cyclists(detections)
 
+        # Suppress duplicate multi-class vehicle bounding box conflicts (e.g. car vs truck)
+        detections = self._suppress_duplicate_vehicle_boxes(detections)
+
         return detections
+
+    def _suppress_duplicate_vehicle_boxes(self, detections: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Suppresses duplicate overlapping detections on the same vehicle."""
+        if len(detections) <= 1:
+            return detections
+
+        vehicle_classes = {"car", "truck", "bus"}
+        sorted_dets = sorted(detections, key=lambda x: x["confidence"], reverse=True)
+        kept = []
+        for d in sorted_dets:
+            is_dup = False
+            if d["class_name"] in vehicle_classes:
+                for k in kept:
+                    if k["class_name"] in vehicle_classes:
+                        b1 = d["bbox"]
+                        b2 = k["bbox"]
+                        ix1, iy1 = max(b1[0], b2[0]), max(b1[1], b2[1])
+                        ix2, iy2 = min(b1[2], b2[2]), min(b1[3], b2[3])
+                        inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+                        a1 = (b1[2] - b1[0]) * (b1[3] - b1[1])
+                        a2 = (b2[2] - b2[0]) * (b2[3] - b2[1])
+                        union = a1 + a2 - inter
+                        if union > 0 and (inter / union) >= 0.70:
+                            is_dup = True
+                            break
+            if not is_dup:
+                kept.append(d)
+        return kept
 
     def _tag_cyclists(self, detections: List[Dict[str, Any]]) -> None:
         """

@@ -1,0 +1,114 @@
+{
+  "yolo26n_standard": {
+    "mAP50": 0.4,
+    "mAP75": 0.4,
+    "mean_precision": 0.4,
+    "mean_recall": 0.4,
+    "mean_latency_ms": 25.6,
+    "fps": 39.1,
+    "ece": 0.301,
+    "brier_score": 0.0968,
+    "total_detections": 4,
+    "scale_metrics": {
+      "small": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "medium": {
+        "tp": 4,
+        "fp": 0,
+        "fn": 5
+      },
+      "large": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      }
+    }
+  },
+  "yolo26n_sahi": {
+    "mAP50": 0.2545,
+    "mAP75": 0.2545,
+    "mean_precision": 0.2545,
+    "mean_recall": 0.4,
+    "mean_latency_ms": 124.02,
+    "fps": 8.1,
+    "ece": 0.2664,
+    "brier_score": 0.0782,
+    "total_detections": 12,
+    "scale_metrics": {
+      "small": {
+        "tp": 0,
+        "fp": 3,
+        "fn": 0
+      },
+      "medium": {
+        "tp": 4,
+        "fp": 2,
+        "fn": 5
+      },
+      "large": {
+        "tp": 0,
+        "fp": 3,
+        "fn": 0
+      }
+    }
+  },
+  "yolo26s_standard": {
+    "mAP50": 0.4,
+    "mAP75": 0.4,
+    "mean_precision": 0.4,
+    "mean_recall": 0.4,
+    "mean_latency_ms": 43.39,
+    "fps": 23.0,
+    "ece": 0.2673,
+    "brier_score": 0.0986,
+    "total_detections": 6,
+    "scale_metrics": {
+      "small": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "medium": {
+        "tp": 4,
+        "fp": 0,
+        "fn": 5
+      },
+      "large": {
+        "tp": 0,
+        "fp": 2,
+        "fn": 0
+      }
+    }
+  },
+  "forensiroad_unified_fused": {
+    "mAP50": 0.2545,
+    "mAP75": 0.2545,
+    "mean_precision": 0.2545,
+    "mean_recall": 0.4,
+    "mean_latency_ms": 207.31,
+    "fps": 4.8,
+    "ece": 0.397,
+    "brier_score": 0.1782,
+    "total_detections": 24,
+    "scale_metrics": {
+      "small": {
+        "tp": 0,
+        "fp": 3,
+        "fn": 0
+      },
+      "medium": {
+        "tp": 4,
+        "fp": 5,
+        "fn": 5
+      },
+      "large": {
+        "tp": 0,
+        "fp": 12,
+        "fn": 0
+      }
+    }
+  }
+}

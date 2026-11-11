@@ -30,3 +30,6 @@ results/demo_output/*.mp4
 .idea/
 .DS_Store
 Thumbs.db
+
+# Large Generated Submission Zip
+output/*.zip

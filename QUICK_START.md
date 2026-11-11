@@ -11,6 +11,7 @@ All batch files are located in the project root (`D:\ML_CBP`). Double-click any 
 
 | Launcher Script | Mode | What It Does |
 | :--- | :--- | :--- |
+| **`demo_menu.bat`** | **All-in-One CLI** | **Interactive Demonstration Menu**: Terminal numbered menu (0–14) to launch scenarios, batch tools, health check, tests, and reports. |
 | **`launch_gui.bat`** | **Desktop GUI** | **Interactive Control Center**: Browse any media file, toggle 8 perception layers, view live thumbnail preview, and stream logs. |
 | **`run_demo.bat`** | Video Demo | Ingests `data/videos/sample3.mp4` (or any dragged-and-dropped video) with YOLO26 detection, tracking, lanes, and damage detection. |
 | **`run_full_system.bat`** | Video Demo | Full 12-layer perception stack: Lanes, Road Surfaces, Medians, Intersections, Potholes, Drivable Corridor, and Bird's-Eye-View (BEV) Radar. |

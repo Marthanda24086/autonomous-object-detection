@@ -134,6 +134,7 @@ For immediate demonstration and evaluator reviews, nine standalone `.bat` files 
 
 | Launcher Script | Modality | Input Source / Action | Features Enabled |
 | :--- | :--- | :--- | :--- |
+| **`demo_menu.bat`** | **All-in-One CLI** | **Interactive Numbered Menu** | Terminal launcher menu (0–14) to run scenarios, launch GUI, run health check, test suite, and open reports. |
 | **`launch_gui.bat`** | **Desktop GUI** | **Interactive Control Center** | Graphical desktop control panel: file browser, layer toggles, true-to-size controls, and live console. |
 | **`run_health_check.bat`** | Diagnostic | Preflight System Check | Inspects Python runtime, CUDA/CPU hardware, YOLO26 checkpoints, and runs 1-frame smoke test. |
 | **`validate_media.bat`** | Diagnostic | Any Media (Drag-and-Drop) | Rapid technical inspector reporting resolution, aspect ratio, codec, duration, and hardware throughput estimates. |
